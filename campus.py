@@ -1,10 +1,7 @@
-import hashlib
-import hmac
 import io
 import json
 import os
 import re
-import secrets
 import sqlite3
 from contextlib import contextmanager, closing
 from datetime import date
@@ -14,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 from dateutil.relativedelta import relativedelta
 
 
+ASSET_IDS = ("SD-001", "SD-002")
 FIELDS = ("AssetID", "LastInspection", "InspectionIntervalMonths", "InspectionStatus", "Manufacturer", "Room")
 
 
@@ -55,8 +53,8 @@ def inspect_model(raw):
     if len(rows) != 2:
         raise ValueError(f"{len(rows)} Steckdosen mit AssetID gefunden. Bitte bei zwei Steckdosen "
                          "das Pset_Maintenance mit AssetID ergänzen und die bearbeitete IFC hochladen.")
-    if len({r["AssetID"] for r in rows}) != 2:
-        raise ValueError("Beide Steckdosen benötigen unterschiedliche AssetIDs.")
+    if {r["AssetID"] for r in rows} != set(ASSET_IDS):
+        raise ValueError("Verwendet genau die AssetIDs SD-001 und SD-002.")
     return rows
 
 
@@ -76,10 +74,10 @@ def status(row, today):
 
 def qr_asset(value):
     value = value.strip()
-    if re.fullmatch(r"SD-[0-9]{3,}", value):
+    if value in ASSET_IDS:
         return value
     fields = parse_qs(urlsplit(value).query).get("asset", [])
-    if len(fields) == 1 and re.fullmatch(r"SD-[0-9]{3,}", fields[0]):
+    if len(fields) == 1 and fields[0] in ASSET_IDS:
         return fields[0]
     raise ValueError("Dieser QR-Code enthält keine gültige AssetID.")
 
@@ -94,58 +92,38 @@ def database():
         yield db
 
 
-def register(count):
-    groups = []
+def save_model(raw, rows):
+    # Speicherplatz 1 erhält bestehende Kursdaten des ursprünglichen ID-Paars.
     with database() as db:
-        db.execute("BEGIN IMMEDIATE")
-        for _ in range(count):
-            key = secrets.token_urlsafe(12)
-            nr = db.execute("INSERT INTO gruppen(digest) VALUES (?)", (hashlib.sha256(key.encode()).hexdigest(),)).lastrowid
-            ids = [f"SD-{nr*2-1:03d}", f"SD-{nr*2:03d}"]
-            db.executemany("INSERT INTO anlagen(id,gruppe) VALUES (?,?)", [(i, nr) for i in ids])
-            groups.append((nr, key, ids))
-    return groups
-
-
-def save_model(raw, rows, key):
-    with database() as db:
-        db.execute("BEGIN IMMEDIATE")
-        ids = tuple(r["AssetID"] for r in rows)
-        groups = db.execute("SELECT gruppe FROM anlagen WHERE id IN (?,?)", ids).fetchall()
-        if len(groups) != 2 or groups[0] != groups[1]:
-            raise ValueError("Die beiden AssetIDs müssen als gemeinsames Kurspaar registriert sein.")
-        nr = groups[0][0]
-        digest, = db.execute("SELECT digest FROM gruppen WHERE nr=?", (nr,)).fetchone()
-        if not hmac.compare_digest(digest, hashlib.sha256(key.strip().encode()).hexdigest()):
-            raise ValueError("Der Gruppenschlüssel passt nicht zu diesen Steckdosen.")
-        db.execute("UPDATE gruppen SET modell=? WHERE nr=?", (raw, nr))
-        db.executemany("UPDATE anlagen SET daten=? WHERE id=?", [(json.dumps(r), r["AssetID"]) for r in rows])
+        db.execute("INSERT INTO gruppen(nr, modell) VALUES (1, ?) "
+                   "ON CONFLICT(nr) DO UPDATE SET modell=excluded.modell", (raw,))
+        db.executemany("INSERT INTO anlagen(id, gruppe, daten) VALUES (?, 1, ?) "
+                       "ON CONFLICT(id) DO UPDATE SET gruppe=1, daten=excluded.daten",
+                       [(r["AssetID"], json.dumps(r)) for r in rows])
 
 
 def lookup(asset):
+    if asset not in ASSET_IDS:
+        return None
     with database() as db:
         return db.execute("SELECT daten,modell FROM anlagen JOIN gruppen ON gruppe=nr WHERE id=?", (asset,)).fetchone()
 
 
-def labels(groups, url):
+def labels(url):
     import cv2
     from PIL import Image, ImageDraw, ImageFont
 
-    pages = []
-    for nr, key, ids in groups:
-        page = Image.new("RGB", (827, 1169), "white")
-        pen = ImageDraw.Draw(page)
-        font = ImageFont.load_default(size=20)
-        pen.text((60, 75), f"Smart Campus Rostock | Gruppe {nr}", fill="black", font=font)
-        pen.text((60, 125), f"Gruppenschlüssel für den Upload: {key}", fill="black", font=font)
-        for i, asset in enumerate(ids):
-            matrix = cv2.QRCodeEncoder_create().encode(f"{url.rstrip('/')}/?asset={asset}")
-            side = matrix.shape[0] * max(1, 260 // matrix.shape[0])
-            pic = Image.fromarray(matrix).resize((side, side), Image.Resampling.NEAREST)
-            x = 90 + 390*i
-            page.paste(pic, (x, 240))
-            pen.text((x, 525), asset, fill="black", font=font)
-        pages.append(page)
+    page = Image.new("RGB", (827, 1169), "white")
+    pen = ImageDraw.Draw(page)
+    font = ImageFont.load_default(size=20)
+    pen.text((60, 75), "Smart Campus Rostock", fill="black", font=font)
+    for i, asset in enumerate(ASSET_IDS):
+        matrix = cv2.QRCodeEncoder_create().encode(f"{url.rstrip('/')}/?asset={asset}")
+        side = matrix.shape[0] * max(1, 260 // matrix.shape[0])
+        pic = Image.fromarray(matrix).resize((side, side), Image.Resampling.NEAREST)
+        x = 90 + 390*i
+        page.paste(pic, (x, 240))
+        pen.text((x, 525), asset, fill="black", font=font)
     buf = io.BytesIO()
-    pages[0].save(buf, "PDF", save_all=True, append_images=pages[1:], resolution=100)
+    page.save(buf, "PDF", resolution=100)
     return buf.getvalue()

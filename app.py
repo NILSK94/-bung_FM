@@ -33,10 +33,10 @@ def meshes(raw):
 
 def passport(asset):
     record = campus.lookup(asset)
-    if not record:
-        st.warning("Diese AssetID ist noch nicht registriert.")
+    if asset not in campus.ASSET_IDS:
+        st.warning("Verwendet SD-001 oder SD-002.")
         return
-    if not record[0]:
+    if not record or not record[0]:
         st.info("Für diese Steckdose wurde noch kein Modell hochgeladen.")
         return
     row = json.loads(record[0])
@@ -61,7 +61,7 @@ def passport(asset):
 def upload():
     with st.form("upload"):
         file = st.file_uploader("IFC-Modell auswählen", type=["ifc"])
-        key = st.text_input("Gruppenschlüssel", type="password")
+        st.caption("Alle verwenden SD-001 und SD-002. Beide QR-Codes zeigen das zuletzt hochgeladene gültige Modell.")
         submit = st.form_submit_button("Modell übernehmen")
     if submit:
         if file is None:
@@ -70,7 +70,7 @@ def upload():
         try:
             raw = file.getvalue()
             rows = campus.inspect_model(raw)
-            campus.save_model(raw, rows, key)
+            campus.save_model(raw, rows)
         except ValueError as exc:
             st.error(str(exc))
             return
@@ -100,28 +100,28 @@ def scan():
 
 
 def admin():
-    secret = os.getenv("CAMPUS_ADMIN_KEY", "")
-    if not secret:
-        try:
-            secret = st.secrets.get("CAMPUS_ADMIN_KEY", "")
-        except FileNotFoundError:
-            pass
-    entered = st.text_input("Kursschlüssel", type="password")
-    if not secret or not hmac.compare_digest(entered.encode(), secret.encode()):
-        return
     with st.form("register"):
         base = st.text_input("Öffentliche HTTPS-Adresse der App")
-        count = st.number_input("Anzahl neuer Gruppen", 1, 40, 1)
         create = st.form_submit_button("QR-Etiketten erstellen")
     if create:
         parsed = urlsplit(base.strip())
         if parsed.scheme != "https" or not parsed.hostname or parsed.query or parsed.fragment:
             st.error("Bitte die vollständige HTTPS-Adresse ohne Abfrageparameter eingeben.")
         else:
-            groups = campus.register(count)
-            st.session_state["labels"] = campus.labels(groups, base.strip())
-    if "labels" in st.session_state:
-        st.download_button("Etiketten als PDF herunterladen", st.session_state["labels"], "QR-Etiketten.pdf")
+            st.session_state["fixed_labels"] = campus.labels(base.strip())
+    if "fixed_labels" in st.session_state:
+        st.download_button("Etiketten als PDF herunterladen", st.session_state["fixed_labels"], "QR-Etiketten.pdf")
+    secret = os.getenv("CAMPUS_ADMIN_KEY", "")
+    if not secret:
+        try:
+            secret = st.secrets.get("CAMPUS_ADMIN_KEY", "")
+        except FileNotFoundError:
+            pass
+    if not secret:
+        return
+    entered = st.text_input("Kursschlüssel", type="password")
+    if not hmac.compare_digest(entered.encode(), secret.encode()):
+        return
     if st.button("Kurssicherung vorbereiten"):
         with tempfile.TemporaryDirectory() as folder, campus.database() as db:
             path = Path(folder) / "campus.sqlite"
