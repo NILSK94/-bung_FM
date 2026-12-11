@@ -1,0 +1,9 @@
+# Nur die Streamlit-App, ihre Tests und die Startanleitung veröffentlichen.
+*
+!/.gitignore
+!/app.py
+!/campus.py
+!/viewer.py
+!/test_campus.py
+!/requirements.txt
+!/README.md
