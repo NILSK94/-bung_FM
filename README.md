@@ -10,12 +10,12 @@ Im Projektordner unter Windows mit Python 3.12 ausführen.
 py -3.12 -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements.txt
 $env:CAMPUS_ADMIN_KEY = Read-Host "Eigenen Kursschlüssel festlegen"
-.\.venv\Scripts\python -m streamlit run app.py
+.\.venv\Scripts\python -m streamlit run streamlit_app.py
 ```
 
 ## Für den Kurs bereitstellen
 
-Auf [Streamlit Community Cloud](https://share.streamlit.io/) das Repository und `app.py` auswählen, Python 3.12 einstellen und in den App-Secrets `CAMPUS_ADMIN_KEY = "eigener-geheimer-Wert"` hinterlegen. Für den Kamerazugriff am Handy die öffentliche HTTPS-Adresse verwenden.
+Auf [Streamlit Community Cloud](https://share.streamlit.io/) das Repository und `streamlit_app.py` auswählen, Python 3.12 einstellen und in den App-Secrets `CAMPUS_ADMIN_KEY = "eigener-geheimer-Wert"` hinterlegen. Für den Kamerazugriff am Handy die öffentliche HTTPS-Adresse verwenden.
 
 1. Als Lehrperson die App mit `/?verwaltung=1` öffnen und den Kursschlüssel eingeben. Die öffentliche App-Adresse eintragen. Pro Gruppe ein ID-Paar erzeugen. Das PDF mit Etiketten und Gruppenschlüsseln sofort herunterladen und jeder Gruppe nur ihr Blatt geben.
 2. Die Studierenden bauen in Revit einen Raum mit Tür und Fenster, laden eine Steckdosenfamilie und platzieren sie zweimal. Nach dem Export als IFC4 oder IFC4.3 ergänzen sie mit IfcOpenShell an beiden Exemplaren das PropertySet `Pset_Maintenance`. Die App erkennt `IfcOutlet` und `IfcBuildingElementProxy`. Pflichtfelder sind `AssetID` (vom QR-Etikett), `LastInspection` (JJJJ-MM-TT), `InspectionIntervalMonths` (positive Ganzzahl), `InspectionStatus` (Passed oder Failed), `Manufacturer` und `Room`.

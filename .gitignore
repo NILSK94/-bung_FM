@@ -2,6 +2,7 @@
 *
 !/.gitignore
 !/app.py
+!/streamlit_app.py
 !/campus.py
 !/viewer.py
 !/test_campus.py
